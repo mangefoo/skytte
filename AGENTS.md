@@ -100,6 +100,15 @@ Set in `app/build.gradle.kts` from the build environment — don't hand-edit per
   from `SessionRepository.observeAll()`; monthly charts reuse `MonthlyChartCard` (`MonthBucket`).
 - **Cost** is centralized in `SessionWithRefs.totalCost()` (`data/Session.kt`) — reused by the
   session card and the dashboard. Reuse it; don't recompute the formula inline.
+- **Photos:** entities carry `photoIds: List<String>` referencing blob docs in
+  `/users/{uid}/images/{id}` (`StoredImage`, downscaled JPEG ≤ ~900 KB — see
+  `data/images/ImageCodec.kt`; no Firebase Storage, no Coil). `data/images/ImageManager.kt`
+  processes/stores/deletes images and serves bitmaps through a shared LruCache;
+  `ui/images/PhotoSection.kt` is the shared edit-surface UI (Photo Picker + camera capture via
+  the FileProvider `camera/` cache path — do **not** declare the CAMERA permission, TakePicture
+  only stays permission-free without it). Image docs are saved eagerly on pick; every edit
+  surface tracks its added ids and deletes them on cancel/dismiss, removed ids on save, and all
+  referenced ids on entity delete (the "orphan rule" — keep it consistent).
 
 ## Firestore schema evolution (no migrations)
 
@@ -116,11 +125,13 @@ client depends on it). One-time import of legacy on-device data lives in
 
 ## Backup format
 
-`data/Backup.kt` holds versioned DTOs with a `from()` entity→DTO mapper (current `version = 3`;
-ids are `String`). The export `Json` uses `encodeDefaults = true` so every field (incl. nulls) is
+`data/Backup.kt` holds versioned DTOs with a `from()` entity→DTO mapper (current `version = 4`;
+ids are `String`; v4 added base64 `images` + per-entity `photoIds`). The export `Json` uses
+`encodeDefaults = true` so every field (incl. nulls) is
 written. New entity fields **must** be added to the matching DTO + `from()` + the importer, or they
 won't round-trip. Import (`BackupImporter.kt`) reuses each entry's id as the document id, so it is an
 **idempotent upsert** — re-importing the same file overwrites rather than duplicating (matching the
-old Room REPLACE behavior). It tolerates both v2 (numeric) and v3 (string) ids; nothing is deleted.
+old Room REPLACE behavior). It tolerates v2 (numeric ids), v3 (string ids) and v4 (images/photoIds
+default to empty when missing); nothing is deleted. Images are imported before entities.
 `LegacyDbMigration` uses the same id-preserving scheme, so migrating then restoring a backup of the
 same data won't create duplicates.

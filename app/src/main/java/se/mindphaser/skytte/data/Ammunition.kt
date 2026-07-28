@@ -6,5 +6,6 @@ data class Ammunition(
     val name: String,
     val caliber: String = "",
     val notes: String = "",
-    val costPerRound: Double? = null
+    val costPerRound: Double? = null,
+    val photoIds: List<String> = emptyList()
 )

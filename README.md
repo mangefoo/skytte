@@ -9,11 +9,14 @@ and ammunition. The UI is in Swedish.
   ammunition, round count, and shooting type.
 - **Vapen (Weapons)** — maintain a list of weapons (name, caliber, notes).
 - **Ammunition** — maintain a list of ammunition (name, caliber, notes).
+- **Bilder (Photos)** — attach photos (from the gallery or camera) to sessions, weapons,
+  and ammunition. Images are downscaled and stored as Firestore blobs, so they sync and
+  work offline like everything else, and they are included in JSON backups.
 - **Cloud sync** — data is stored in **Cloud Firestore** under your Google account, so it
   syncs across your devices and is backed up off-device. The app is **offline-first**: it
   works fully without a connection (e.g. at the range) and syncs when back online. Sign in
   with Google on first launch; sign out from **Inställningar** (Settings).
-- **Export & import** — back up all data (sessions, weapons, ammunition) to a JSON
+- **Export & import** — back up all data (sessions, weapons, ammunition, photos) to a JSON
   file via the system share sheet, and import a backup JSON (e.g. from Downloads)
   to merge it back in. Both live on the **Inställningar** (Settings) screen, which
   is organized into **Utseende** (appearance), **Data**, and **Om Skytte** (about)
@@ -86,14 +89,17 @@ app/src/main/java/se/mindphaser/skytte/
 │   └── AuthManager.kt       # Firebase Auth + Google Sign-In (Credential Manager)
 ├── data/                    # Domain models, Firestore repositories, JSON backup/export/import
 │   ├── Session.kt / Weapon.kt / Ammunition.kt   # plain data classes (String ids)
+│   ├── StoredImage.kt       # photo blob stored in /users/{uid}/images
+│   ├── images/              # ImageCodec (downscale/compress) + ImageManager (store/cache)
 │   ├── repo/Repositories.kt # Firestore-backed repositories (snapshot listeners → Flow)
 │   ├── migration/LegacyDbMigration.kt           # one-time import of old local skytte.db
-│   ├── Backup.kt            # Serializable backup DTOs
+│   ├── Backup.kt            # Serializable backup DTOs (v4: base64 images + photoIds)
 │   ├── BackupExporter.kt    # Builds JSON, writes file, shares via FileProvider
 │   └── BackupImporter.kt    # Reads a backup JSON and merges it into Firestore
 └── ui/                      # Jetpack Compose screens + ViewModels
     ├── SkytteAppRoot.kt     # Bottom-nav + navigation graph
     ├── auth/SignInScreen.kt # Sign-in gate UI
+    ├── images/PhotoSection.kt # Reusable photo strip (pick/capture/view/remove)
     ├── dashboard/ sessions/ weapons/ ammunition/ settings/
     └── theme/
 ```

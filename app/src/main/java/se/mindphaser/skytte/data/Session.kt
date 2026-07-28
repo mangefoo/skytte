@@ -17,7 +17,8 @@ data class Session(
     val ammoCount: Int,
     val shootingType: String,
     val fee: Double? = null,
-    val feeIncludesAmmo: Boolean = false
+    val feeIncludesAmmo: Boolean = false,
+    val photoIds: List<String> = emptyList()
 )
 
 /** A session joined with its referenced weapon/ammunition (resolved in-memory, not by Firestore). */

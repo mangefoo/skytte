@@ -14,16 +14,19 @@ import kotlinx.coroutines.launch
 import se.mindphaser.skytte.data.Ammunition
 import se.mindphaser.skytte.data.Session
 import se.mindphaser.skytte.data.Weapon
+import se.mindphaser.skytte.data.images.ImageManager
 import se.mindphaser.skytte.data.repo.AmmunitionRepository
 import se.mindphaser.skytte.data.repo.SessionRepository
 import se.mindphaser.skytte.data.repo.WeaponRepository
+import se.mindphaser.skytte.ui.imageManager
 import se.mindphaser.skytte.ui.repositories
 import java.time.LocalDate
 
 class SessionEditViewModel(
     private val sessionRepo: SessionRepository,
     weaponRepo: WeaponRepository,
-    ammunitionRepo: AmmunitionRepository
+    ammunitionRepo: AmmunitionRepository,
+    val imageManager: ImageManager,
 ) : ViewModel() {
 
     var date by mutableStateOf(LocalDate.now())
@@ -34,10 +37,16 @@ class SessionEditViewModel(
     var shootingType by mutableStateOf("")
     var feeText by mutableStateOf("")
     var feeIncludesAmmo by mutableStateOf(false)
+    var photoIds by mutableStateOf<List<String>>(emptyList())
     var loaded by mutableStateOf(false)
         private set
 
     private var editingId: String? by mutableStateOf(null)
+
+    // Image docs are persisted eagerly on pick (entity saves are fire-and-forget); these track
+    // what to clean up when the edit ends without a save. See the orphan rule in PhotoSection.
+    private var initialPhotoIds: List<String> = emptyList()
+    private val addedIds = mutableListOf<String>()
 
     val weapons: StateFlow<List<Weapon>> =
         weaponRepo.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -63,6 +72,8 @@ class SessionEditViewModel(
                     String.format(java.util.Locale.forLanguageTag("sv-SE"), "%.2f", it)
                 } ?: ""
                 feeIncludesAmmo = s.feeIncludesAmmo
+                photoIds = s.photoIds
+                initialPhotoIds = s.photoIds
             }
             loaded = true
         }
@@ -70,8 +81,13 @@ class SessionEditViewModel(
 
     val isEditing: Boolean get() = editingId != null
 
+    fun onImageAdded(id: String) {
+        addedIds += id
+    }
+
     fun save(onDone: () -> Unit) {
         viewModelScope.launch {
+            imageManager.delete(initialPhotoIds - photoIds.toSet())
             val s = Session(
                 id = editingId ?: "",
                 date = date,
@@ -81,17 +97,28 @@ class SessionEditViewModel(
                 ammoCount = ammoCountText.toIntOrNull() ?: 0,
                 shootingType = shootingType.trim(),
                 fee = feeText.replace(',', '.').toDoubleOrNull(),
-                feeIncludesAmmo = feeIncludesAmmo
+                feeIncludesAmmo = feeIncludesAmmo,
+                photoIds = photoIds
             )
             sessionRepo.save(s)
             onDone()
         }
     }
 
+    /** All non-save exits (back arrow, Avbryt, system back) — deletes photos added this edit. */
+    fun cancel(onDone: () -> Unit) {
+        imageManager.delete(addedIds.toList())
+        onDone()
+    }
+
     fun delete(onDone: () -> Unit) {
         val id = editingId ?: return
         viewModelScope.launch {
-            sessionRepo.getSession(id)?.let { sessionRepo.delete(it) }
+            imageManager.delete(addedIds.toList())
+            sessionRepo.getSession(id)?.let {
+                imageManager.delete(it.photoIds)
+                sessionRepo.delete(it)
+            }
             onDone()
         }
     }
@@ -100,7 +127,7 @@ class SessionEditViewModel(
         val Factory = viewModelFactory {
             initializer {
                 val repos = repositories()
-                SessionEditViewModel(repos.sessions, repos.weapons, repos.ammunition)
+                SessionEditViewModel(repos.sessions, repos.weapons, repos.ammunition, imageManager())
             }
         }
     }

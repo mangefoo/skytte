@@ -33,6 +33,8 @@ suspend fun exportBackup(context: Context, repos: Repositories): Uri = withConte
         weapons = repos.weapons.getAll().map(WeaponDto::from),
         ammunition = repos.ammunition.getAll().map(AmmunitionDto::from),
         sessions = repos.sessions.getAll().map(SessionDto::from),
+        // Loads every image blob into memory at once — fine at personal-log scale.
+        images = repos.images.getAll().map(ImageDto::from),
     )
 
     val stamp = LocalDateTime.ofInstant(now, ZoneId.systemDefault()).format(fileStampFormatter)

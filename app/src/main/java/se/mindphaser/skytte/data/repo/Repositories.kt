@@ -1,6 +1,7 @@
 package se.mindphaser.skytte.data.repo
 
 import android.util.Log
+import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -13,6 +14,7 @@ import kotlinx.coroutines.tasks.await
 import se.mindphaser.skytte.data.Ammunition
 import se.mindphaser.skytte.data.Session
 import se.mindphaser.skytte.data.SessionWithRefs
+import se.mindphaser.skytte.data.StoredImage
 import se.mindphaser.skytte.data.Weapon
 import java.time.LocalDate
 
@@ -25,6 +27,7 @@ class Repositories(firestore: FirebaseFirestore, uid: String) {
     val weapons = WeaponRepository(userDoc.collection("weapons"))
     val ammunition = AmmunitionRepository(userDoc.collection("ammunition"))
     val sessions = SessionRepository(userDoc.collection("sessions"), weapons, ammunition)
+    val images = ImageRepository(userDoc.collection("images"))
 }
 
 /**
@@ -137,14 +140,43 @@ class SessionRepository(
     }
 }
 
+/**
+ * Image blobs referenced from entities' `photoIds`. Deliberately no `observeAll()`: a snapshot
+ * listener over the collection would pull every blob into memory. Thumbnails are fetched one-shot
+ * by id (served by the offline cache) and bitmap-cached in ImageManager; [getAll] exists only for
+ * backup export.
+ */
+class ImageRepository(private val col: CollectionReference) {
+    fun newId(): String = col.document().id
+
+    suspend fun get(id: String): StoredImage? =
+        col.document(id).get().await().takeIf { it.exists() }?.toStoredImage()
+
+    suspend fun getAll(): List<StoredImage> =
+        col.get().await().documents.mapNotNull { it.toStoredImage() }
+
+    fun save(image: StoredImage) {
+        val id = image.id.ifBlank { newId() }
+        col.document(id).set(image.toMap())
+    }
+
+    fun delete(id: String) {
+        if (id.isNotBlank()) col.document(id).delete()
+    }
+}
+
 // --- Firestore <-> domain mapping -------------------------------------------------------------
 // LocalDate is stored as an epoch-day Long (timezone-free, sorts/filters trivially). A future web
 // client must agree on this representation.
+
+private fun DocumentSnapshot.photoIds(): List<String> =
+    (get("photoIds") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
 
 private fun Weapon.toMap(): Map<String, Any?> = mapOf(
     "name" to name,
     "caliber" to caliber,
     "notes" to notes,
+    "photoIds" to photoIds,
 )
 
 private fun DocumentSnapshot.toWeapon(): Weapon? = Weapon(
@@ -152,6 +184,7 @@ private fun DocumentSnapshot.toWeapon(): Weapon? = Weapon(
     name = getString("name") ?: "",
     caliber = getString("caliber") ?: "",
     notes = getString("notes") ?: "",
+    photoIds = photoIds(),
 )
 
 private fun Ammunition.toMap(): Map<String, Any?> = mapOf(
@@ -159,6 +192,7 @@ private fun Ammunition.toMap(): Map<String, Any?> = mapOf(
     "caliber" to caliber,
     "notes" to notes,
     "costPerRound" to costPerRound,
+    "photoIds" to photoIds,
 )
 
 private fun DocumentSnapshot.toAmmunition(): Ammunition? = Ammunition(
@@ -167,6 +201,7 @@ private fun DocumentSnapshot.toAmmunition(): Ammunition? = Ammunition(
     caliber = getString("caliber") ?: "",
     notes = getString("notes") ?: "",
     costPerRound = getDouble("costPerRound"),
+    photoIds = photoIds(),
 )
 
 private fun Session.toMap(): Map<String, Any?> = mapOf(
@@ -178,6 +213,7 @@ private fun Session.toMap(): Map<String, Any?> = mapOf(
     "shootingType" to shootingType,
     "fee" to fee,
     "feeIncludesAmmo" to feeIncludesAmmo,
+    "photoIds" to photoIds,
 )
 
 private fun DocumentSnapshot.toSession(): Session? {
@@ -192,5 +228,20 @@ private fun DocumentSnapshot.toSession(): Session? {
         shootingType = getString("shootingType") ?: "",
         fee = getDouble("fee"),
         feeIncludesAmmo = getBoolean("feeIncludesAmmo") ?: false,
+        photoIds = photoIds(),
+    )
+}
+
+private fun StoredImage.toMap(): Map<String, Any?> = mapOf(
+    "bytes" to Blob.fromBytes(bytes),
+    "createdAt" to createdAt,
+)
+
+private fun DocumentSnapshot.toStoredImage(): StoredImage? {
+    val bytes = getBlob("bytes")?.toBytes() ?: return null
+    return StoredImage(
+        id = id,
+        bytes = bytes,
+        createdAt = getLong("createdAt") ?: 0L,
     )
 }

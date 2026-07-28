@@ -56,13 +56,21 @@
     <string name="back">Tillbaka</string>
     <string name="select">Välj…</string>
     <string name="none">Ingen</string>
+    <string name="close">Stäng</string>
+
+    <string name="photos_label">Bilder</string>
+    <string name="add_photo_gallery">Välj bilder</string>
+    <string name="add_photo_camera">Ta bild</string>
+    <string name="remove_photo">Ta bort bild</string>
+    <string name="photo">Bild</string>
+    <string name="photo_add_failed">Kunde inte lägga till bilden</string>
 
     <string name="export">Exportera</string>
     <string name="export_share">Dela export</string>
     <string name="export_failed">Exporten misslyckades</string>
     <string name="import_data">Importera</string>
     <string name="import_failed">Importen misslyckades: %1$s</string>
-    <string name="import_success">Import klar: %1$d vapen, %2$d ammunition, %3$d skjuttillfällen</string>
+    <string name="import_success">Import klar: %1$d vapen, %2$d ammunition, %3$d skjuttillfällen, %4$d bilder</string>
     <string name="app_version">Version %1$s · byggd %2$s</string>
 
     <string name="sign_in_google">Logga in med Google</string>
