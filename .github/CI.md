@@ -1,17 +1,21 @@
 # CI: Release APK → Firebase App Distribution
 
-The [`Release APK`](workflows/release-apk.yml) workflow builds a **signed release APK** and
-distributes it via **Firebase App Distribution**. It runs on every push to `main` and can also
-be started manually from **Actions → Release APK → Run workflow**.
+The [`Release APK`](workflows/release-apk.yml) workflow has two jobs:
 
-What it does, in order:
+- **`build`** — runs on **every branch push** (and manual dispatch). Builds a **signed release
+  APK** with JDK 17 + Android SDK 36 (`./gradlew assembleRelease`) and attaches it to the run
+  as the `release-apk` workflow artifact. This is the CI signal that a branch builds.
+- **`distribute`** — publishes that APK to **Firebase App Distribution** and posts to Slack
+  (only if `SLACK_WEBHOOK_URL` is set). How it runs depends on the ref:
+  - **`main`** publishes **automatically** (the job targets the unprotected `Firebase`
+    environment).
+  - **Any other branch** is **manually gated**: the job targets the `Firebase-branch`
+    environment, whose *required reviewers* rule pauses the run as **Waiting** until you
+    approve it on the run's page (**Review deployments → Firebase-branch → Approve and
+    deploy**). Rejecting (or just leaving it) means nothing is published — the built APK is
+    still available as the artifact.
 
-1. Builds with JDK 17 + Android SDK 36 and runs `./gradlew assembleRelease`.
-2. Signs the APK with your release keystore (provided via secrets).
-3. Attaches the APK to the run as a workflow artifact (`release-apk`).
-4. Uploads the APK to Firebase App Distribution (via the Firebase CLI) and distributes it to your
-   tester group. Testers get an email and install through the Firebase *App Tester* app.
-5. Posts a success/failure message to Slack (only if `SLACK_WEBHOOK_URL` is set).
+Testers get an email and install through the Firebase *App Tester* app after a distribution.
 
 The workflow does nothing useful until the secrets/variables below exist.
 
@@ -19,20 +23,21 @@ The workflow does nothing useful until the secrets/variables below exist.
 
 ## Required secrets and variables
 
-These live in an **environment** named `Release`, which the workflow references via
-`environment: Release` on its job. Create it under **Settings → Environments → New
-environment** (name it exactly `Release`). Add the sensitive values as **environment secrets**
-and the non-sensitive ones as **environment variables** (a Variable is read with `vars.*`, a
-Secret with `secrets.*` — they are *not* interchangeable). Optionally restrict the
-environment's deployment branches to `main` and/or require a reviewer.
+A Variable is read with `vars.*`, a Secret with `secrets.*` — they are *not* interchangeable.
 
-> The job only sees these because it declares `environment: Release`. Without that line (or if
-> the environment name doesn't match) the references resolve to empty strings at runtime —
-> which surfaces as a corrupt keystore (`Tag number over 30 is not supported`) or an empty
-> alias (`No key with alias '' found`). Also make sure each value is in the right section:
-> something added as a **Variable** is invisible to `secrets.*`, and vice versa.
+> The build job only sees the `Release` values because it declares `environment: Release`. If
+> the name doesn't match, the references resolve to empty strings at runtime — which surfaces
+> as a corrupt keystore (`Tag number over 30 is not supported`) or an empty alias (`No key
+> with alias '' found`). Also make sure each value is in the right section: something added as
+> a **Variable** is invisible to `secrets.*`, and vice versa.
 
-Secrets (sensitive — masked in logs):
+### `Release` environment (used by `build`)
+
+Created under **Settings → Environments**. Must have **no required reviewers and no
+deployment-branch restriction** — branch builds run against it on every push, and a gate here
+would block them. The manual gate belongs on `Firebase-branch` below.
+
+Secrets:
 
 | Secret | What it is |
 | --- | --- |
@@ -40,16 +45,42 @@ Secrets (sensitive — masked in logs):
 | `RELEASE_KEYSTORE_PASSWORD` | The keystore (store) password |
 | `RELEASE_KEY_PASSWORD` | The key password (often the same as the store password) |
 | `GOOGLE_SERVICES_JSON` | The app's `google-services.json` contents, pasted as-is (required to build) |
-| `FIREBASE_SERVICE_ACCOUNT` | The Firebase service-account JSON key, pasted as-is |
-| `SLACK_WEBHOOK_URL` | *(optional)* Slack Incoming Webhook URL for build notifications |
 
-Variables (not sensitive — stored/displayed in plaintext):
+Variables:
 
 | Variable | What it is |
 | --- | --- |
 | `RELEASE_KEY_ALIAS` | The key alias inside the keystore (e.g. `skytte`) |
+
+### Repository-level (used by `distribute`)
+
+These live under **Settings → Secrets and variables → Actions** (the *Repository* tab, not an
+environment), so the distribute job can read them regardless of which gate environment it
+targets:
+
+Secrets:
+
+| Secret | What it is |
+| --- | --- |
+| `FIREBASE_SERVICE_ACCOUNT` | The Firebase service-account JSON key, pasted as-is |
+| `SLACK_WEBHOOK_URL` | *(optional)* Slack Incoming Webhook URL for release notifications |
+
+Variables:
+
+| Variable | What it is |
+| --- | --- |
 | `FIREBASE_APP_ID` | The Firebase Android **App ID** (`1:NNN:android:XXX`) |
 | `FIREBASE_GROUPS` | The tester group alias to distribute to (e.g. `testers`) |
+
+### Gate environments (no values, just protection rules)
+
+The distribute job picks its environment from the ref, so the environments carry no secrets —
+they exist purely for their protection rules:
+
+- **`Firebase`** — targeted by `main` builds. **No protection rules** → publishes
+  automatically.
+- **`Firebase-branch`** — targeted by all other branches. Enable **Required reviewers** and
+  add yourself — that checkbox *is* the manual publish gate.
 
 ---
 
@@ -134,7 +165,7 @@ To get a ✅/❌ message in Slack for each release build:
 
 1. In Slack, create (or pick) an app at [api.slack.com/apps](https://api.slack.com/apps) →
    **Incoming Webhooks** → enable → **Add New Webhook to Workspace** → choose the channel.
-2. Copy the webhook URL into the `SLACK_WEBHOOK_URL` secret (in the `Release` environment).
+2. Copy the webhook URL into the `SLACK_WEBHOOK_URL` **repository** secret.
 
 The message includes the build id (`<run>-<sha>`), a link to the workflow run, and the commit
 message. If the secret isn't set, the workflow simply skips the notification.
@@ -143,12 +174,18 @@ message. If the secret isn't set, the workflow simply skips the notification.
 
 ## Running it
 
-- **Automatic:** push to `main`.
-- **Manual:** Actions → **Release APK** → **Run workflow**.
+- **Push to `main`:** `build` runs, then `distribute` publishes to App Distribution
+  automatically.
+- **Any other branch push:** `build` runs, then the run pauses as **Waiting** on the
+  `Firebase-branch` environment. Approve it (**Review deployments**) to publish the branch
+  build to testers, or leave it/reject to skip publishing — the signed APK is still attached
+  as the `release-apk` artifact either way.
+- **Manual:** Actions → **Release APK** → **Run workflow** (pick any branch). Same rules:
+  `main` publishes directly, other branches wait for approval.
 
-After a green run the build appears in the Firebase console under **App Distribution**, your
-testers get an email/notification (install via the Firebase *App Tester* app), and the APK is
-also attached to the workflow run as the `release-apk` artifact.
+After a green `distribute` job the build appears in the Firebase console under **App
+Distribution** and your testers get an email/notification (install via the Firebase *App
+Tester* app).
 
 ## Local release build (optional)
 
