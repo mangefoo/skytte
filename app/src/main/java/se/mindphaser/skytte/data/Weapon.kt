@@ -5,5 +5,6 @@ data class Weapon(
     val id: String = "",
     val name: String,
     val caliber: String = "",
-    val notes: String = ""
+    val notes: String = "",
+    val photoIds: List<String> = emptyList()
 )

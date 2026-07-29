@@ -14,13 +14,20 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import se.mindphaser.skytte.data.repo.Repositories
 import java.time.LocalDate
+import java.util.Base64
 
 private val importJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
 sealed interface ImportResult {
-    data class Success(val weapons: Int, val ammunition: Int, val sessions: Int) : ImportResult
+    data class Success(
+        val weapons: Int,
+        val ammunition: Int,
+        val sessions: Int,
+        val images: Int,
+    ) : ImportResult
     data class Error(val message: String) : ImportResult
 }
 
@@ -32,9 +39,10 @@ sealed interface ImportResult {
  * instead of duplicating them (matching the old Room REPLACE behavior). Because ids are preserved,
  * session references (`weaponId`/`ammunitionId`) carry over unchanged with no remapping.
  *
- * Ids are read as raw strings via [idOf], so this tolerates **both** older v2 backups (numeric Long
- * ids) and current v3 backups (string ids). Writes are queued offline-first; this returns once they
- * are enqueued. Nothing is deleted (entries not in the file are left untouched).
+ * Ids are read as raw strings via [idOf], so this tolerates older v2 backups (numeric Long ids) as
+ * well as v3 (string ids) and v4 (adds base64 images + per-entity photoIds; both default to empty
+ * when missing). Writes are queued offline-first; this returns once they are enqueued. Nothing is
+ * deleted (entries not in the file are left untouched).
  */
 suspend fun importBackup(context: Context, uri: Uri, repos: Repositories): ImportResult =
     withContext(Dispatchers.IO) {
@@ -46,6 +54,23 @@ suspend fun importBackup(context: Context, uri: Uri, repos: Repositories): Impor
             val weapons = root["weapons"]?.jsonArray.orEmptyObjects()
             val ammunition = root["ammunition"]?.jsonArray.orEmptyObjects()
             val sessions = root["sessions"]?.jsonArray.orEmptyObjects()
+            val images = root["images"]?.jsonArray.orEmptyObjects()
+
+            // Images first, so entity photoIds never reference a doc that hasn't been enqueued.
+            var importedImages = 0
+            images.forEach { img ->
+                val bytes = runCatching { Base64.getDecoder().decode(img.str("bytes")) }
+                    .getOrNull()?.takeIf { it.isNotEmpty() } ?: return@forEach
+                repos.images.save(
+                    StoredImage(
+                        id = img.idOf("id") ?: repos.images.newId(),
+                        bytes = bytes,
+                        createdAt = img["createdAt"]?.jsonPrimitive?.longOrNull
+                            ?: System.currentTimeMillis(),
+                    )
+                )
+                importedImages++
+            }
 
             weapons.forEach { w ->
                 repos.weapons.save(
@@ -54,6 +79,7 @@ suspend fun importBackup(context: Context, uri: Uri, repos: Repositories): Impor
                         name = w.str("name"),
                         caliber = w.str("caliber"),
                         notes = w.str("notes"),
+                        photoIds = w.strList("photoIds"),
                     )
                 )
             }
@@ -66,6 +92,7 @@ suspend fun importBackup(context: Context, uri: Uri, repos: Repositories): Impor
                         caliber = a.str("caliber"),
                         notes = a.str("notes"),
                         costPerRound = a["costPerRound"]?.jsonPrimitive?.doubleOrNull,
+                        photoIds = a.strList("photoIds"),
                     )
                 )
             }
@@ -83,11 +110,12 @@ suspend fun importBackup(context: Context, uri: Uri, repos: Repositories): Impor
                         shootingType = s.str("shootingType"),
                         fee = s["fee"]?.jsonPrimitive?.doubleOrNull,
                         feeIncludesAmmo = s["feeIncludesAmmo"]?.jsonPrimitive?.booleanOrNull ?: false,
+                        photoIds = s.strList("photoIds"),
                     )
                 )
             }
 
-            ImportResult.Success(weapons.size, ammunition.size, sessions.size)
+            ImportResult.Success(weapons.size, ammunition.size, sessions.size, importedImages)
         } catch (e: Exception) {
             ImportResult.Error(e.message ?: "okänt fel")
         }
@@ -99,3 +127,6 @@ private fun JsonArray?.orEmptyObjects(): List<JsonObject> = this?.map { it.jsonO
 private fun JsonObject.idOf(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull
 
 private fun JsonObject.str(key: String): String = this[key]?.jsonPrimitive?.contentOrNull ?: ""
+
+private fun JsonObject.strList(key: String): List<String> =
+    (this[key] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()

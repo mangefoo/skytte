@@ -2,6 +2,7 @@
 
 package se.mindphaser.skytte.ui.sessions
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import se.mindphaser.skytte.R
+import se.mindphaser.skytte.ui.images.PhotoSection
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -79,6 +81,10 @@ fun SessionEditScreen(
 
     var showDatePicker by remember { mutableStateOf(false) }
 
+    // Every non-save exit must go through cancel() so photos added this edit are cleaned up.
+    val cancel = { vm.cancel(onDone) }
+    BackHandler(onBack = cancel)
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -89,7 +95,7 @@ fun SessionEditScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onDone) {
+                    IconButton(onClick = cancel) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.back)
@@ -189,12 +195,19 @@ fun SessionEditScreen(
                 onValueChange = { vm.shootingType = it }
             )
 
+            PhotoSection(
+                photoIds = vm.photoIds,
+                onPhotoIdsChange = { vm.photoIds = it },
+                onImageAdded = vm::onImageAdded,
+                imageManager = vm.imageManager
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedButton(
-                    onClick = onDone,
+                    onClick = cancel,
                     modifier = Modifier.weight(1f)
                 ) { Text(stringResource(R.string.cancel)) }
                 Button(

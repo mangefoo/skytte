@@ -34,6 +34,7 @@ import se.mindphaser.skytte.R
 import se.mindphaser.skytte.data.SessionWithRefs
 import se.mindphaser.skytte.data.totalCost
 import se.mindphaser.skytte.ui.SkytteTopBar
+import se.mindphaser.skytte.ui.images.PhotoCountBadge
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -124,6 +125,9 @@ private fun SessionCard(item: SessionWithRefs, onClick: () -> Unit) {
             }
             if (details.isNotEmpty()) {
                 Text(details, style = MaterialTheme.typography.bodySmall)
+            }
+            if (item.session.photoIds.isNotEmpty()) {
+                PhotoCountBadge(count = item.session.photoIds.size)
             }
         }
     }

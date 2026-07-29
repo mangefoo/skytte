@@ -69,7 +69,8 @@ fun SettingsScreen(onBack: () -> Unit) {
         scope.launch {
             val message = when (val result = importBackup(context, uri, repos)) {
                 is ImportResult.Success -> context.getString(
-                    R.string.import_success, result.weapons, result.ammunition, result.sessions
+                    R.string.import_success,
+                    result.weapons, result.ammunition, result.sessions, result.images
                 )
                 is ImportResult.Error -> context.getString(R.string.import_failed, result.message)
             }
